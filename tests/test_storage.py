@@ -43,6 +43,14 @@ def test_duplicate_detection(storage):
     assert storage.find_duplicate(storage.prepare_upload(img((9, 9, 9)))) is None
 
 
+def test_add_image_precomputed_hash_and_prepared(storage):
+    prepared = storage.prepare_upload(img((40, 50, 60)))
+    h = storage.content_hash(prepared)
+    assert storage.find_duplicate_by_hash(h) is None
+    iid = storage.add_image("fast.png", prepared, prepared=True, img_hash=h)
+    assert storage.find_duplicate_by_hash(h)["id"] == iid
+
+
 def test_failed_version_insert_leaves_no_orphan_files(storage):
     with pytest.raises(storage.StorageError):
         storage.add_version("missing", img(), "x", None)

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 
@@ -31,6 +32,11 @@ def get_store() -> VectorStore:
     return VectorStore(model=ai.EMBED_MODEL)
 
 
+@st.cache_resource
+def get_index_executor() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(max_workers=2, thread_name_prefix="indexer")
+
+
 store = get_store()
 
 
@@ -55,6 +61,18 @@ def go(page, image_id=None):
 def index_image(image_id: str, recaption: bool = True) -> bool:
     """Caption + embed one image; the outcome is stored on the image (never raises)."""
     return indexer.index_image(image_id, store, _caption, _embed, recaption=recaption)
+
+
+def _index_in_background(image_id: str, api_key: str) -> bool:
+    if api_key and not os.environ.get("GEMINI_API_KEY"):
+        os.environ["GEMINI_API_KEY"] = api_key
+    return indexer.index_image(image_id, store, _caption, _embed, recaption=True)
+
+
+def enqueue_index(image_id: str):
+    """Queue image indexing in the background so uploads complete immediately."""
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    get_index_executor().submit(_index_in_background, image_id, api_key)
 
 
 # One free pass per session: drop orphan vectors, migrate Week-2 embeddings (no API calls).
@@ -91,18 +109,21 @@ with st.sidebar:
     if up and st.button("Add to library", type="primary", use_container_width=True):
         bar = st.progress(0.0)
         added = skipped = failed = 0
+        has_ai_key = ai.has_key()
         for i, f in enumerate(up):
             try:
                 img = Image.open(f)
-                dup = storage.find_duplicate(storage.prepare_upload(img))
+                prepared = storage.prepare_upload(img)
+                img_hash = storage.content_hash(prepared)
+                dup = storage.find_duplicate_by_hash(img_hash)
                 if dup:
                     st.warning(f"{f.name} is already in your library as '{dup['name']}': skipped.")
                     skipped += 1
                 else:
-                    iid = storage.add_image(f.name, img)
+                    iid = storage.add_image(f.name, prepared, prepared=True, img_hash=img_hash)
                     added += 1
-                    if ai.has_key() and not index_image(iid):
-                        st.warning(f"{f.name}: added, but search indexing failed. Use Rebuild index to retry.")
+                    if has_ai_key:
+                        enqueue_index(iid)
             except storage.StorageError as e:
                 st.error(f"{f.name}: {e}")
                 failed += 1
@@ -110,7 +131,10 @@ with st.sidebar:
                 st.error(f"{f.name}: unexpected error ({e})")
                 failed += 1
             bar.progress((i + 1) / len(up))
-        st.session_state["flash"] = f"Added {added}, skipped {skipped} duplicate(s), {failed} failed."
+        note = f"Added {added}, skipped {skipped} duplicate(s), {failed} failed."
+        if added and has_ai_key:
+            note += " Search indexing is running in the background."
+        st.session_state["flash"] = note
         st.rerun()
 
     # ---- search index health ----

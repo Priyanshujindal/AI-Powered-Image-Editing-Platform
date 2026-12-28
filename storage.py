@@ -95,7 +95,9 @@ def init():
 
 # ---------------------------------------------------------------- files
 def _normalise(img: Image.Image) -> Image.Image:
-    return img.convert("RGBA") if img.mode in ("RGBA", "LA", "P") else img.convert("RGB")
+    if img.mode in ("RGBA", "RGB"):
+        return img
+    return img.convert("RGBA") if img.mode in ("LA", "P") else img.convert("RGB")
 
 
 def _save_files(img: Image.Image, image_id: str):
@@ -103,7 +105,7 @@ def _save_files(img: Image.Image, image_id: str):
     img = _normalise(img)
     path, thumb = IMG_DIR / f"{image_id}_{vid}.png", THUMB_DIR / f"{image_id}_{vid}.jpg"
     try:
-        img.save(path)
+        img.save(path, compress_level=1)
         t = img.convert("RGB")
         t.thumbnail((360, 360))
         t.save(thumb, quality=85)
@@ -134,22 +136,28 @@ def content_hash(img: Image.Image) -> str:
     return h.hexdigest()
 
 
-def find_duplicate(img: Image.Image):
-    h = content_hash(img)
+def find_duplicate_by_hash(h: str):
     with _db() as c:
         r = c.execute("SELECT id, name FROM images WHERE content_hash=?", (h,)).fetchone()
     return dict(r) if r else None
 
 
+def find_duplicate(img: Image.Image):
+    return find_duplicate_by_hash(content_hash(img))
+
+
 # ---------------------------------------------------------------- images / versions
-def add_image(name: str, img: Image.Image) -> str:
-    img = prepare_upload(img)
+def add_image(name: str, img: Image.Image, *, prepared: bool = False, img_hash: str | None = None) -> str:
+    if not prepared:
+        img = prepare_upload(img)
+    if img_hash is None:
+        img_hash = content_hash(img)
     image_id = uuid.uuid4().hex[:10]
     now = datetime.now().isoformat(timespec="seconds")
     with _db() as c:
         c.execute("INSERT INTO images(id,name,current_version,created_at,updated_at,content_hash,index_status)"
                   " VALUES(?,?,?,?,?,?, 'pending')",
-                  (image_id, name, None, now, now, content_hash(img)))
+                  (image_id, name, None, now, now, img_hash))
     try:
         add_version(image_id, img, "Original upload", None, note="Original")
     except Exception:
