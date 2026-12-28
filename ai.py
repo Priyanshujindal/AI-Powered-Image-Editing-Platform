@@ -793,7 +793,8 @@ def _gemini_image_edit(img: Image.Image, task: str) -> Image.Image | None:
             "colors, or any other elements unless explicitly asked. Return the edited image."
         )
 
-        r = _client().models.generate_content(
+        client = _client()
+        r = client.models.generate_content(
             model=IMAGE_EDIT_MODEL,
             contents=[
                 edit_img,
@@ -1042,7 +1043,8 @@ class AIError(RuntimeError):
 def _is_transient(err: Exception) -> bool:
     s = str(err).lower()
     return any(k in s for k in ("429", "resource_exhausted", "quota", "500", "502", "503", "504",
-                                "unavailable", "timeout", "timed out", "connection", "deadline"))
+                                "unavailable", "timeout", "timed out", "connection", "deadline",
+                                "client has been closed"))
 
 
 def _with_retry(fn, attempts: int = 3, base_delay: float = 1.0):
@@ -1086,13 +1088,17 @@ def embed(text: str, query: bool = False, strict: bool = False) -> list[float]:
             raise AIError("No Gemini API key configured")
         return []
     try:
-        r = _with_retry(lambda: _client().models.embed_content(
-            model=EMBED_MODEL,
-            contents=[text],
-            config=types.EmbedContentConfig(
-                task_type="RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
-            ),
-        ))
+        def _call():
+            client = _client()
+            return client.models.embed_content(
+                model=EMBED_MODEL,
+                contents=[text],
+                config=types.EmbedContentConfig(
+                    task_type="RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
+                ),
+            )
+
+        r = _with_retry(_call)
         return list(r.embeddings[0].values)
     except Exception as e:
         if strict:
