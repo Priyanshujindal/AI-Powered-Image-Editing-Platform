@@ -1,7 +1,5 @@
 # PixelPrompt AI: Multimodal AI-Powered Image Studio
 
-# Deployed Link: https://ai-powered-image-editing-platform-faxcagywcdfgecoddnmcv9.streamlit.app/
-
 Edit images with plain English, keep a non-destructive version history, and find any photo in your library by describing it ("sunset", "a login form", "the ones with a beach").
 
 Built with **Streamlit**, **Google Gemini** (vision, text, embeddings, image editing) and **PIL / OpenCV / rembg**. No custom models, no fine-tuning.
@@ -228,17 +226,3 @@ ai-image-editor/
     ├── images/            # one immutable PNG per version
     └── thumbs/            # JPEG thumbnails
 ```
-
-## Deployment (Streamlit Community Cloud)
-
-1. Push the repo to GitHub.
-2. Create an app on [share.streamlit.io](https://share.streamlit.io) pointing at `app.py`.
-3. Add `GEMINI_API_KEY` under **Settings → Secrets**.
-4. Note: Community Cloud storage is ephemeral, so uploads and the index reset when the app restarts. For a persistent deployment, move `data/` to a mounted volume or replace `storage.py` / `vectorstore.py` with S3 + Postgres/pgvector.
-
-## Known limitations / next steps
-
-* Relevance thresholds in `search.py` were chosen conservatively and should be tuned on your own library once you have real queries.
-* The JSON vector store is ideal up to a few thousand images; beyond that use FAISS/Chroma/pgvector behind the same three methods.
-* Single-user, no authentication.
-* Ideas: mask/brush selection for precise edits, before/after slider, batch edits, image-embedding (CLIP-style) search alongside caption search.
