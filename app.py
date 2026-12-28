@@ -75,6 +75,12 @@ def enqueue_index(image_id: str):
     get_index_executor().submit(_index_in_background, image_id, api_key)
 
 
+@st.fragment(run_every=2)
+def _watch_pending_index():
+    if storage.index_stats()["pending"] == 0:
+        st.rerun(scope="app")
+
+
 # One free pass per session: drop orphan vectors, migrate Week-2 embeddings (no API calls).
 if not st.session_state.get("synced"):
     indexer.sync(store, _caption, _embed, call_api=False)
@@ -145,6 +151,8 @@ with st.sidebar:
         st.progress(stats["ok"] / stats["total"], text=f"{stats['ok']}/{stats['total']} images searchable")
         if stats["failed"] or stats["pending"]:
             st.caption(f"{stats['failed']} failed · {stats['pending']} pending")
+        if ai.has_key() and stats["pending"]:
+            _watch_pending_index()
     if st.button("♻️ Rebuild index", use_container_width=True, disabled=not ai.has_key(),
                  help="Captions and embeds images that are missing from the index or failed earlier."):
         bar = st.progress(0.0, text="Indexing...")
