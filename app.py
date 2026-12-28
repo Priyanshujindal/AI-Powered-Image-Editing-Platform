@@ -244,9 +244,11 @@ else:
     versions = storage.list_versions(rec["id"])
     cur = next((v for v in versions if v["id"] == rec["current_version"]), versions[0])
 
-    head, delcol = st.columns([6, 1])
+    backcol, head, delcol = st.columns([1.5, 5, 1])
+    if backcol.button("← Back to Library", use_container_width=True):
+        go("library")
     head.header(rec["name"])
-    if delcol.button("🗑 Delete"):
+    if delcol.button("🗑 Delete", use_container_width=True):
         indexer.remove_image(rec["id"], store)
         go("library")
     if rec["caption"]:
