@@ -153,27 +153,10 @@ with st.sidebar:
                 st.error(f"{f.name}: unexpected error ({e})")
                 failed += 1
             bar.progress((i + 1) / len(up))
-        note = f"Added {added}, skipped {skipped} duplicate(s), {failed} failed."
-        if added and has_ai_key:
-            note += " Search indexing is running in the background."
-        st.session_state["flash"] = note
+        st.session_state["flash"] = f"Added {added}, skipped {skipped} duplicate(s), {failed} failed."
         st.rerun()
 
-    # ---- search index health ----
-    st.divider()
-    st.markdown("**🔎 Search index**")
     stats = storage.index_stats()
-    if stats["total"]:
-        st.progress(stats["ok"] / stats["total"], text=f"{stats['ok']}/{stats['total']} images searchable")
-        if stats["failed"] or stats["pending"]:
-            st.caption(f"{stats['failed']} failed · {stats['pending']} pending")
-    if st.button("♻️ Rebuild index", use_container_width=True, disabled=not ai.has_key(),
-                 help="Captions and embeds images that are missing from the index or failed earlier."):
-        bar = st.progress(0.0, text="Indexing...")
-        res = indexer.sync(store, _caption, _embed,
-                           progress=lambda f, n: bar.progress(f, text=f"Indexing {n}"))
-        st.session_state["flash"] = f"Index rebuilt: {res['indexed']} indexed, {res['failed']} failed."
-        st.rerun()
 
 # ---------------- Library ----------------
 def _set_query(text):
@@ -217,10 +200,6 @@ if st.session_state.page == "library":
         st.caption(f"{len(hits)} of {len(all_images)} image(s) match · {label}")
         if mode == "keyword" and ai.has_key():
             st.warning("Semantic search is temporarily unavailable (rate limit or network). Showing keyword matches.")
-        unindexed = storage.index_stats()
-        if unindexed["failed"] or unindexed["pending"]:
-            st.info(f"{unindexed['failed'] + unindexed['pending']} image(s) are not in the search index yet. "
-                    "Use **Rebuild index** in the sidebar.")
     if not images:
         st.info("No images yet. Upload some from the sidebar." if not query.strip() else
                 "No matches. Try a different word, or describe the scene (e.g. 'a person at a beach').")
@@ -231,8 +210,7 @@ if st.session_state.page == "library":
             if query.strip() and im["id"] in by_id:
                 h = by_id[im["id"]]
                 st.progress(min(h.score, 1.0), text=f"relevance {h.score:.0%}")
-            badge = {"failed": " ⚠️", "pending": " ⏳"}.get(im.get("index_status"), "")
-            st.caption((im["caption"] or im["name"]) + badge)
+            st.caption(im["caption"] or im["name"])
             if st.button("Open Studio", key=f"open_{im['id']}", use_container_width=True):
                 go("detail", im["id"])
 
@@ -256,9 +234,6 @@ else:
         tags = search_mod._tags(rec)
         if tags:
             st.markdown(" ".join(f"`{t}`" for t in tags))
-    status = rec.get("index_status") or "pending"
-    if status != "ok":
-        st.warning(f"Search index status: **{status}**" + (f" ({rec['index_error']})" if rec.get("index_error") else ""))
     ic1, ic2 = st.columns([1, 1])
     if ic1.button("🔄 Re-caption & re-index", disabled=not ai.has_key()):
         if index_image(rec["id"]):
