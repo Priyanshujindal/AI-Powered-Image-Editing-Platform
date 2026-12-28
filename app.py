@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import threading
 
 import streamlit as st
 from PIL import Image
@@ -37,6 +38,11 @@ def get_index_executor() -> ThreadPoolExecutor:
     return ThreadPoolExecutor(max_workers=2, thread_name_prefix="indexer")
 
 
+@st.cache_resource
+def get_inflight_state() -> tuple[set[str], threading.Lock]:
+    return set(), threading.Lock()
+
+
 store = get_store()
 
 
@@ -64,13 +70,23 @@ def index_image(image_id: str, recaption: bool = True) -> bool:
 
 
 def _index_in_background(image_id: str, api_key: str) -> bool:
-    if api_key and not os.environ.get("GEMINI_API_KEY"):
-        os.environ["GEMINI_API_KEY"] = api_key
-    return indexer.index_image(image_id, store, _caption, _embed, recaption=True)
+    inflight, lock = get_inflight_state()
+    try:
+        if api_key and not os.environ.get("GEMINI_API_KEY"):
+            os.environ["GEMINI_API_KEY"] = api_key
+        return indexer.index_image(image_id, store, _caption, _embed, recaption=True)
+    finally:
+        with lock:
+            inflight.discard(image_id)
 
 
 def enqueue_index(image_id: str):
     """Queue image indexing in the background so uploads complete immediately."""
+    inflight, lock = get_inflight_state()
+    with lock:
+        if image_id in inflight:
+            return
+        inflight.add(image_id)
     api_key = os.environ.get("GEMINI_API_KEY", "")
     get_index_executor().submit(_index_in_background, image_id, api_key)
 
@@ -151,8 +167,6 @@ with st.sidebar:
         st.progress(stats["ok"] / stats["total"], text=f"{stats['ok']}/{stats['total']} images searchable")
         if stats["failed"] or stats["pending"]:
             st.caption(f"{stats['failed']} failed · {stats['pending']} pending")
-        if ai.has_key() and stats["pending"]:
-            _watch_pending_index()
     if st.button("♻️ Rebuild index", use_container_width=True, disabled=not ai.has_key(),
                  help="Captions and embeds images that are missing from the index or failed earlier."):
         bar = st.progress(0.0, text="Indexing...")
@@ -373,3 +387,9 @@ else:
                     st.error(str(e))
                 st.session_state["last_note"] = None
                 st.rerun()
+
+if ai.has_key() and stats["pending"]:
+    for _im in storage.list_images():
+        if (_im.get("index_status") or "pending") == "pending":
+            enqueue_index(_im["id"])
+    _watch_pending_index()
