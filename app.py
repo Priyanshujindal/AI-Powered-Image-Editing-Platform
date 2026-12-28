@@ -268,10 +268,8 @@ else:
             with st.spinner("Processing edit on your photo..."):
                 out, note = ai.edit_image(src, task)
                 storage.add_version(rec["id"], out, label, cur["id"], note=note or "")
-                try:
-                    index_image(rec["id"])
-                except Exception:
-                    pass
+                if ai.has_key():
+                    enqueue_index(rec["id"])
             st.session_state["last_note"] = note
             st.rerun()
         except storage.StorageError as e:
